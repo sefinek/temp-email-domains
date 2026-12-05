@@ -2,7 +2,7 @@ const axios = require('axios');
 const fs = require('node:fs/promises');
 
 const sources = [
-	'https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/allowlist.conf',
+	'https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf',
 	'https://raw.githubusercontent.com/unkn0w/disposable-email-domain-list/main/domains.txt',
 	'https://raw.githubusercontent.com/disposable/disposable-email-domains/master/domains.txt',
 	'https://raw.githubusercontent.com/wesbos/burner-email-providers/master/emails.txt',
@@ -14,17 +14,15 @@ const isValidDomain = domain =>
 const fetchDomains = async url => {
 	console.log('Downloading...', url);
 
-	try {
-		const res = await axios.get(url);
+	const res = await axios.get(url, { responseType: 'text', timeout: 30000 });
+	const domains = res.data
+		.split('\n')
+		.map(line => line.trim().toLowerCase())
+		.filter(line => line && !line.startsWith('#') && isValidDomain(line));
 
-		return res.data
-			.split('\n')
-			.map(line => line.trim().toLowerCase())
-			.filter(line => line && !line.startsWith('#') && isValidDomain(line));
-	} catch (err) {
-		console.error(`Failed to fetch ${url}:`, err.message);
-		return [];
-	}
+	if (!domains.length) throw new Error(`No domains found in ${url}`);
+
+	return domains;
 };
 
 (async () => {
@@ -45,4 +43,8 @@ const fetchDomains = async url => {
 	console.log(`Total domains collected : ${totalCollected}`);
 	console.log(`Unique domains          : ${totalUnique}`);
 	console.log(`Duplicates removed      : ${totalCollected - totalUnique}`);
-})();
+})().catch(err => {
+	// A partial list would silently unblock domains, so the previous blacklist.txt is kept
+	console.error('Update aborted:', err.config?.url || '', err.message);
+	process.exitCode = 1;
+});
